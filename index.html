@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TabiPin - スタイル別AI旅行コンシェルジュ</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg-primary: #f8fafc;
+      --navy-dark: #0f172a;
+      --navy-med: #1e293b;
+      --navy-light: #334155;
+      --accent-gold: #d97706;
+      --accent-gold-light: #fef08a;
+      --accent-blue: #2563eb;
+      --accent-orange: #ea580c;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif; }
+    body { background: #e2e8f0; display: flex; justify-content: center; min-height: 100vh; color: var(--navy-dark); }
+
+    .app-container {
+      width: 100%; max-width: 440px; background: var(--bg-primary); min-height: 100vh;
+      display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(15,23,42,0.12); position: relative;
+    }
+
+    /* ヘッダー（王道クリーン×ラグジュアリー） */
+    .header {
+      background: linear-gradient(135deg, var(--navy-dark), var(--navy-med));
+      color: #fff; padding: 14px 16px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.15); z-index: 5;
+    }
+    .header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .app-title { font-size: 19px; font-weight: 800; letter-spacing: 0.8px; }
+    .plan-badge {
+      font-size: 11px; padding: 5px 11px; border-radius: 30px; cursor: pointer; font-weight: 700; border: none; transition: 0.2s;
+    }
+    .plan-free { background: rgba(255,255,255,0.12); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.25); }
+    .plan-pro { background: linear-gradient(135deg, #fbbf24, var(--accent-gold)); color: var(--navy-dark); border: 1px solid #fef08a; }
+
+    /* 旅行スタイル選択セクション */
+    .style-section { margin-bottom: 10px; }
+    .style-label { font-size: 11px; color: #cbd5e1; font-weight: 700; margin-bottom: 5px; display: block; }
+    .style-scroll { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+    .style-scroll::-webkit-scrollbar { display: none; }
+    .style-chip {
+      padding: 6px 10px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.06); color: #e2e8f0; font-size: 11px; font-weight: 700;
+      white-space: nowrap; cursor: pointer; transition: 0.2s;
+    }
+    .style-chip.active {
+      background: linear-gradient(135deg, #fbbf24, var(--accent-gold));
+      color: var(--navy-dark); border-color: #fef08a; font-weight: 800;
+    }
+    .style-chip.coming { opacity: 0.65; border-style: dashed; }
+
+    /* ホテル・日付入力 */
+    .input-row { display: flex; gap: 8px; margin-bottom: 6px; }
+    .input-box {
+      flex: 1; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15);
+      font-size: 13px; font-weight: 600; background: rgba(255,255,255,0.08); color: #fff; outline: none;
+    }
+    .input-box option { background: var(--navy-med); color: #fff; }
+    .date-box {
+      width: 128px; padding: 8px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15);
+      font-size: 12px; font-weight: 600; background: rgba(255,255,255,0.08); color: #fff;
+    }
+
+    /* ホテルアフィリエイト導線 */
+    .hotel-book-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(255,255,255,0.07); padding: 6px 10px; border-radius: 8px; margin-bottom: 8px;
+      font-size: 11px; color: #fef08a;
+    }
+    .hotel-book-link {
+      background: #fff; color: var(--navy-dark); padding: 3px 9px; border-radius: 6px;
+      font-weight: 800; text-decoration: none; font-size: 10px;
+    }
+
+    /* 半径ボタン */
+    .radius-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .radius-label { font-size: 11px; font-weight: 600; color: #94a3b8; }
+    .radius-btns { display: flex; gap: 6px; flex: 1; }
+    .radius-btn {
+      flex: 1; padding: 6px 0; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);
+      background: rgba(255,255,255,0.05); color: #94a3b8; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .radius-btn.active { background: #fff; color: var(--navy-dark); font-weight: 800; }
+
+    /* 地図 */
+    #map { width: 100%; height: 280px; z-index: 1; border-bottom: 1px solid #e2e8f0; }
+
+    /* ★評価ランク別ピン */
+    .custom-pin {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      border-radius: 12px; color: #fff; font-weight: 800; text-align: center;
+      box-shadow: 0 4px 12px rgba(15,23,42,0.3); border: 1.5px solid #fff; white-space: nowrap;
+    }
+    .rank-gold {
+      background: linear-gradient(135deg, #fbbf24, var(--accent-gold));
+      font-size: 13px; padding: 5px 10px; border-color: var(--accent-gold-light); color: var(--navy-dark);
+    }
+    .rank-orange { background: var(--accent-orange); font-size: 12px; padding: 4px 8px; }
+    .rank-blue { background: var(--accent-blue); font-size: 11px; padding: 3px 7px; }
+    .pin-name { font-size: 10px; font-weight: 700; max-width: 95px; overflow: hidden; text-overflow: ellipsis; }
+    .hotel-pin {
+      background: var(--navy-dark); color: #fff; padding: 6px 10px; border-radius: 20px;
+      font-size: 12px; font-weight: bold; border: 2px solid var(--accent-gold);
+    }
+
+    /* カテゴリタブ */
+    .tabs { display: flex; background: #fff; padding: 4px 6px; border-bottom: 1px solid #e2e8f0; }
+    .tab-btn {
+      flex: 1; padding: 10px 4px; border: none; background: none; font-size: 12px;
+      font-weight: 800; color: #64748b; cursor: pointer; border-radius: 8px;
+    }
+    .tab-btn.active { color: var(--navy-dark); background: #f1f5f9; }
+
+    /* 無料会員向けPR広告枠 */
+    .ad-banner {
+      background: #f1f5f9; border-bottom: 1px dashed #cbd5e1; padding: 7px 12px;
+      display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #475569;
+    }
+    .ad-tag { background: #cbd5e1; color: #334155; font-size: 9px; padding: 2px 5px; border-radius: 4px; font-weight: bold; }
+
+    /* スポット一覧 */
+    .spot-list { flex: 1; padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-bottom: 85px; }
+    .spot-card {
+      background: #fff; border-radius: 14px; padding: 13px; box-shadow: 0 4px 12px rgba(15,23,42,0.04);
+      border: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 7px;
+    }
+    .spot-card.gold { border-left: 4px solid var(--accent-gold); background: linear-gradient(to right, #fffdf5, #fff); }
+    .spot-card.orange { border-left: 4px solid var(--accent-orange); }
+    .spot-card.blue { border-left: 4px solid var(--accent-blue); }
+    .spot-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .spot-title { font-size: 15px; font-weight: 800; color: var(--navy-dark); }
+    .spot-rating { font-size: 13px; font-weight: 800; white-space: nowrap; }
+    .rating-gold { color: #b45309; }
+    .rating-orange { color: var(--accent-orange); }
+    .rating-blue { color: var(--accent-blue); }
+    .spot-meta { font-size: 11px; color: #64748b; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .meta-badge { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-weight: 600; }
+    .style-tag { background: #fef3c7; color: #92400e; padding: 2px 6px; border-radius: 4px; font-weight: 700; }
+    .spot-actions { display: flex; gap: 8px; margin-top: 2px; }
+    .btn-fav {
+      flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #e2e8f0;
+      background: #fff; font-size: 12px; font-weight: 700; cursor: pointer; color: var(--navy-light);
+    }
+    .btn-fav.saved { background: #fef2f2; border-color: #fecaca; color: #ef4444; }
+    .btn-book {
+      flex: 1; padding: 8px; border-radius: 8px; border: none; background: var(--navy-dark);
+      color: #fff; font-size: 12px; font-weight: 700; text-align: center; text-decoration: none;
+    }
+
+    /* 下部AIボタン */
+    .bottom-bar {
+      position: fixed; bottom: 0; width: 100%; max-width: 440px; background: #fff;
+      padding: 12px 16px; border-top: 1px solid #e2e8f0; z-index: 10;
+    }
+    .ai-btn {
+      width: 100%; padding: 13px; border-radius: 12px; border: none;
+      background: linear-gradient(135deg, var(--navy-dark), #1e1b4b); color: #fff;
+      font-size: 14px; font-weight: bold; cursor: pointer; box-shadow: 0 4px 14px rgba(15,23,42,0.25);
+    }
+
+    /* モーダル */
+    .modal-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.65);
+      z-index: 100; justify-content: center; align-items: flex-end; backdrop-filter: blur(4px);
+    }
+    .modal-content {
+      width: 100%; max-width: 440px; background: #fff; border-radius: 20px 20px 0 0;
+      padding: 24px 20px; max-height: 85vh; overflow-y: auto;
+    }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .close-btn { background: #f1f5f9; border: none; border-radius: 50%; width: 32px; height: 32px; font-weight: bold; cursor: pointer; }
+    .timeline-item { border-left: 2px solid #e2e8f0; padding-left: 16px; margin-bottom: 16px; position: relative; }
+    .timeline-item::before {
+      content: ""; position: absolute; left: -5px; top: 2px; width: 8px; height: 8px;
+      border-radius: 50%; background: var(--navy-dark); border: 2px solid #fff;
+    }
+    .timeline-time { font-size: 12px; font-weight: 800; color: var(--accent-gold); }
+    .timeline-place { font-size: 15px; font-weight: 800; color: var(--navy-dark); margin: 2px 0; }
+    .transit-box {
+      background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px 12px; border-radius: 8px;
+      font-size: 12px; color: var(--navy-light); margin-top: 6px; line-height: 1.5;
+    }
+    .pro-lock-box {
+      background: linear-gradient(135deg, #fffbeb, #fef3c7); border: 1px solid var(--accent-gold-light);
+      padding: 16px; border-radius: 12px; margin-top: 14px; text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+<div class="app-container">
+  <div class="header">
+    <div class="header-top">
+      <div class="app-title">TabiPin ✨</div>
+      <button id="planToggleBtn" class="plan-badge plan-free" onclick="toggleMembership()">
+        無料会員 (380円パス体験)
+      </button>
+    </div>
+
+    <!-- 今回の旅行スタイル選択 -->
+    <div class="style-section">
+      <span class="style-label">今回の旅行スタイルは？（AIルートと表示を最適化）</span>
+      <div class="style-scroll">
+        <button class="style-chip active" onclick="setTravelStyle('gourmet', this)">🍷 大人の美食・観光</button>
+        <button class="style-chip" onclick="setTravelStyle('transit', this)">🚃 車なし・電車バス旅</button>
+        <button class="style-chip" onclick="setTravelStyle('family', this)">👶 子連れファミリー</button>
+        <button class="style-chip coming" onclick="alert('【今後の拡張予定機能】\nシニア・車いす・ベビーカー向けに、段差なし・エレベーター完備・休憩多めのルートを作成する専用モードを追加予定です！')">♿ シニア・バリアフリー(準備中)</button>
+      </div>
+    </div>
+
+    <div class="input-row">
+      <select id="hotelSelect" class="input-box" onchange="changeHotel()">
+        <option value="tokyo">🏨 東京ステーションホテル</option>
+        <option value="asakusa">🏨 浅草ビューホテル</option>
+      </select>
+      <input type="date" id="travelDate" class="date-box" value="2026-12-05" />
+    </div>
+
+    <!-- ホテル予約アフィリエイト導線 -->
+    <div class="hotel-book-bar">
+      <span id="hotelPerkText">✨ このホテル周辺に★4.5以上が多数あります</span>
+      <a href="https://travel.rakuten.co.jp/" target="_blank" class="hotel-book-link">空室・最安値を見る ›</a>
+    </div>
+
+    <div class="radius-bar">
+      <span class="radius-label">検索範囲:</span>
+      <div class="radius-btns">
+        <button class="radius-btn active" onclick="setRadius(1, this)">半径 1km</button>
+        <button class="radius-btn" onclick="setRadius(2, this)">半径 2km</button>
+        <button class="radius-btn" onclick="setRadius(3, this)">半径 3km</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="setCategory('sightseeing', this)">🏯 観光名所</button>
+    <button class="tab-btn" onclick="setCategory('food', this)">🍽️ レストラン・カフェ</button>
+    <button class="tab-btn" onclick="setCategory('souvenir', this)">🎁 お土産</button>
+  </div>
+
+  <div id="adBanner" class="ad-banner">
+    <div><span class="ad-tag">PR</span> 旅先の体験チケット・レンタカー予約がお得！</div>
+    <a href="https://www.asoview.com/" target="_blank" style="color:var(--accent-blue); font-weight:bold; text-decoration:none;">詳細へ ›</a>
+  </div>
+
+  <div id="spotList" class="spot-list"></div>
+
+  <div class="bottom-bar">
+    <button class="ai-btn" onclick="openAiModal()">
+      ✨ 保存したピン (<span id="favCount">0</span>件) でAI旅行プラン作成
+    </button>
+  </div>
+</div>
+
+<div id="aiModal" class="modal-overlay">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h3 id="modalTitle" style="font-size:17px; font-weight:800;">✨ AIおすすめ旅行プラン</h3>
+      <button class="close-btn" onclick="closeAiModal()">✕</button>
+    </div>
+    <div id="aiPlanBody"></div>
+  </div>
+</div>
+
+<script>
+  const hotels = {
+    tokyo: { name: "東京ステーションホテル", lat: 35.6812, lng: 139.7671 },
+    asakusa: { name: "浅草ビューホテル", lat: 35.7145, lng: 139.7923 }
+  };
+
+  const styleLabels = {
+    gourmet: "🍷 大人の美食・観光モード",
+    transit: "🚃 車なし・電車バス旅モード",
+    family: "👶 子連れファミリーモード"
+  };
+
+  const spotsData = [
+    { id: 1, hotel: "tokyo", cat: "sightseeing", name: "皇居東御苑", lat: 35.6852, lng: 139.7570, rating: 4.6, reviews: 14200, dist: 0.9, crowd: "午前中が空いています", tag: { gourmet: "静かな散策に最適", transit: "大手町駅徒歩5分", family: "広い芝生あり・ベビーカーOK" }, bookLabel: "詳細・ガイド予約", url: "https://www.asoview.com/" },
+    { id: 2, hotel: "tokyo", cat: "sightseeing", name: "KITTE丸の内 屋上庭園", lat: 35.6797, lng: 139.7648, rating: 4.3, reviews: 3850, dist: 0.3, crowd: "夕方が人気", tag: { gourmet: "夜景とディナーに最適", transit: "東京駅直結徒歩1分", family: "新幹線が見えて子どもに人気" }, bookLabel: "施設情報を見る", url: "https://www.google.com/maps/search/?api=1&query=KITTE丸の内" },
+    { id: 3, hotel: "tokyo", cat: "sightseeing", name: "銀座歩行者天国エリア", lat: 35.6717, lng: 139.7649, rating: 4.5, reviews: 9800, dist: 1.4, crowd: "13時〜16時が混雑ピーク", tag: { gourmet: "老舗カフェ・名店多数", transit: "丸ノ内線銀座駅すぐ", family: "週末は歩行者天国で歩きやすい" }, bookLabel: "周辺体験を探す", url: "https://www.asoview.com/" },
+    { id: 4, hotel: "tokyo", cat: "sightseeing", name: "日比谷公園", lat: 35.6743, lng: 139.7563, rating: 4.2, reviews: 6400, dist: 1.5, crowd: "終日比較的ゆったり", tag: { gourmet: "テラスカフェあり", transit: "日比谷駅すぐ", family: "遊具広場あり" }, bookLabel: "マップで開く", url: "https://www.google.com/maps/search/?api=1&query=日比谷公園" },
+    { id: 5, hotel: "tokyo", cat: "sightseeing", name: "浜離宮恩賜庭園", lat: 35.6599, lng: 139.7636, rating: 4.5, reviews: 11200, dist: 2.6, crowd: "10時〜12時が快適", tag: { gourmet: "中島の御茶屋で抹茶体験", transit: "新橋駅徒歩12分", family: "水上バス乗り場あり" }, bookLabel: "入園チケット情報", url: "https://www.asoview.com/" },
+    { id: 6, hotel: "tokyo", cat: "food", name: "根室花まる KITTE丸の内店", lat: 35.6796, lng: 139.7650, rating: 4.5, reviews: 4200, dist: 0.3, crowd: "11:30前の入店推奨", tag: { gourmet: "極上ネタの人気回転寿司", transit: "東京駅直結", family: "子ども用椅子・食器あり" }, bookLabel: "食べログで予約・確認", url: "https://tabelog.com/" },
+    { id: 7, hotel: "tokyo", cat: "food", name: "つじ半 日本橋本店", lat: 35.6815, lng: 139.7725, rating: 4.4, reviews: 3100, dist: 0.6, crowd: "ランチ時は行列あり", tag: { gourmet: "絶品ぜいたく丼の名店", transit: "日本橋駅徒歩2分", family: "カウンター中心（大人向け）" }, bookLabel: "食べログで詳細を見る", url: "https://tabelog.com/" },
+    { id: 8, hotel: "tokyo", cat: "food", name: "カフェ・ド・ランブル", lat: 35.6685, lng: 139.7615, rating: 4.3, reviews: 1950, dist: 1.7, crowd: "14時〜16時混雑", tag: { gourmet: "大人の隠れ家老舗喫茶", transit: "新橋・銀座から徒歩圏", family: "落ち着いた大人空間" }, bookLabel: "店舗情報を確認", url: "https://tabelog.com/" },
+    { id: 9, hotel: "tokyo", cat: "food", name: "東京駅一番街 ラーメンストリート", lat: 35.6805, lng: 139.7680, rating: 3.9, reviews: 2800, dist: 0.2, crowd: "12時台は混雑", tag: { gourmet: "有名店が集結", transit: "改札外すぐ", family: "ファミリー歓迎店舗あり" }, bookLabel: "店舗一覧を見る", url: "https://www.tokyoeki-1bangai.co.jp/" },
+    { id: 10, hotel: "tokyo", cat: "souvenir", name: "ニューヨークパーフェクトチーズ", lat: 35.6818, lng: 139.7675, rating: 4.5, reviews: 2400, dist: 0.1, crowd: "午前中に売り切れ注意", tag: { gourmet: "一番人気の限定スイーツ", transit: "東京駅構内すぐ", family: "個包装で配りやすい" }, bookLabel: "商品・場所を見る", url: "https://www.google.com/maps/search/?api=1&query=ニューヨークパーフェクトチーズ+東京駅" },
+    { id: 11, hotel: "tokyo", cat: "souvenir", name: "大丸東京店 ほっぺタウン", lat: 35.6815, lng: 139.7689, rating: 4.2, reviews: 5100, dist: 0.2, crowd: "夕方は混み合います", tag: { gourmet: "高級和洋菓子が揃う", transit: "八重洲北口すぐ", family: "エレベーター完備で移動楽々" }, bookLabel: "フロアガイドを見る", url: "https://www.daimaru.co.jp/tokyo/" },
+    { id: 12, hotel: "asakusa", cat: "sightseeing", name: "浅草寺・雷門", lat: 35.7148, lng: 139.7967, rating: 4.6, reviews: 68000, dist: 0.5, crowd: "朝9時台は空いています", tag: { gourmet: "下町グルメ食べ歩き", transit: "浅草駅徒歩3分", family: "人力車体験が人気" }, bookLabel: "着物レンタル・体験予約", url: "https://www.asoview.com/" },
+    { id: 13, hotel: "asakusa", cat: "sightseeing", name: "東京スカイツリー", lat: 35.7101, lng: 139.8107, rating: 4.5, reviews: 54000, dist: 1.8, crowd: "事前予約がスムーズ", tag: { gourmet: "展望レストランあり", transit: "とうきょうスカイツリー駅直結", family: "水族館・プラネタリウム併設" }, bookLabel: "展望デッキWeb予約", url: "https://www.tokyo-skytree.jp/" },
+    { id: 14, hotel: "asakusa", cat: "food", name: "浅草今半 国際通り本店", lat: 35.7135, lng: 139.7925, rating: 4.5, reviews: 3400, dist: 0.2, crowd: "ランチ予約推奨", tag: { gourmet: "極上の黒毛和牛すき焼", transit: "田原町駅徒歩3分", family: "個室・座敷ありで安心" }, bookLabel: "席を予約する", url: "https://tabelog.com/" },
+    { id: 15, hotel: "asakusa", cat: "souvenir", name: "仲見世通り商店街", lat: 35.7126, lng: 139.7964, rating: 4.4, reviews: 18000, dist: 0.5, crowd: "11時〜16時がピーク", tag: { gourmet: "揚げまんじゅう・人形焼", transit: "浅草駅すぐ", family: "お祭り気分を楽しめる" }, bookLabel: "マップで開く", url: "https://www.google.com/maps/search/?api=1&query=仲見世通り" }
+  ];
+
+  let currentHotelKey = "tokyo";
+  let currentRadius = 1;
+  let currentCategory = "sightseeing";
+  let currentStyle = "gourmet";
+  let savedSpotIds = [1, 6, 10];
+  let isPassUser = false;
+
+  const map = L.map("map").setView([hotels.tokyo.lat, hotels.tokyo.lng], 14);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap"
+  }).addTo(map);
+
+  let markersLayer = L.layerGroup().addTo(map);
+  let radiusCircle = null;
+
+  function getRankInfo(rating) {
+    if (rating >= 4.5) return { class: "rank-gold", card: "gold", textClass: "rating-gold", label: "★" + rating.toFixed(1) };
+    if (rating >= 4.0) return { class: "rank-orange", card: "orange", textClass: "rating-orange", label: "★" + rating.toFixed(1) };
+    return { class: "rank-blue", card: "blue", textClass: "rating-blue", label: "★" + rating.toFixed(1) };
+  }
+
+  function renderAll() {
+    const hotel = hotels[currentHotelKey];
+    markersLayer.clearLayers();
+    if (radiusCircle) map.removeLayer(radiusCircle);
+
+    radiusCircle = L.circle([hotel.lat, hotel.lng], {
+      color: "rgba(15, 23, 42, 0.45)", fillColor: "rgba(15, 23, 42, 0.08)", fillOpacity: 0.12, radius: currentRadius * 1000
+    }).addTo(map);
+
+    const hotelIcon = L.divIcon({
+      className: "",
+      html: `<div class="hotel-pin">🏨 ${hotel.name}</div>`,
+      iconSize: [150, 32], iconAnchor: [75, 16]
+    });
+    L.marker([hotel.lat, hotel.lng], { icon: hotelIcon }).addTo(markersLayer);
+
+    const filtered = spotsData
+      .filter(s => s.hotel === currentHotelKey && s.cat === currentCategory && s.dist <= currentRadius)
+      .sort((a, b) => b.rating - a.rating || b.reviews - a.reviews);
+
+    const listEl = document.getElementById("spotList");
+    listEl.innerHTML = "";
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<p style="text-align:center; color:#64748b; padding:30px; font-size:13px; font-weight:600;">この範囲にスポットがありません。検索範囲を広げてみてください。</p>`;
+    }
+
+    filtered.forEach(spot => {
+      const rank = getRankInfo(spot.rating);
+      const isSaved = savedSpotIds.includes(spot.id);
+      const styleComment = spot.tag[currentStyle];
+
+      const pinIcon = L.divIcon({
+        className: "",
+        html: `<div class="custom-pin ${rank.class}">
+                 <div>${rank.label} <span style="font-size:9px; opacity:0.85;">(${spot.reviews >= 10000 ? (spot.reviews/10000).toFixed(1)+'万' : spot.reviews})</span></div>
+                 <div class="pin-name">${spot.name}</div>
+               </div>`,
+        iconSize: [110, 44], iconAnchor: [55, 22]
+      });
+
+      const marker = L.marker([spot.lat, spot.lng], { icon: pinIcon }).addTo(markersLayer);
+      marker.bindPopup(`
+        <b>${spot.name}</b><br>
+        評価: <b class="${rank.textClass}">${rank.label}</b>（口コミ ${spot.reviews.toLocaleString()}件）<br>
+        ✨ ${styleComment}<br>
+        <a href="${spot.url}" target="_blank" style="color:var(--accent-blue); font-weight:bold;">🔗 ${spot.bookLabel}</a>
+      `);
+
+      const card = document.createElement("div");
+      card.className = `spot-card ${rank.card}`;
+      card.innerHTML = `
+        <div class="spot-header">
+          <div class="spot-title">${spot.name}</div>
+          <div class="spot-rating ${rank.textClass}">${rank.label} <span style="font-size:11px; color:#64748b; font-weight:500;">(${spot.reviews.toLocaleString()}件)</span></div>
+        </div>
+        <div class="spot-meta">
+          <span class="meta-badge">📍 ${spot.dist}km</span>
+          <span class="style-tag">✨ ${styleComment}</span>
+          <span>🕒 ${spot.crowd}</span>
+        </div>
+        <div class="spot-actions">
+          <button class="btn-fav ${isSaved ? 'saved' : ''}" onclick="toggleFav(${spot.id})">
+            ${isSaved ? '❤️ 保存済み（プラン対象）' : '🤍 ピンを保存'}
+          </button>
+          <a href="${spot.url}" target="_blank" class="btn-book">🔗 ${spot.bookLabel}</a>
+        </div>
+      `;
+      listEl.appendChild(card);
+    });
+
+    document.getElementById("favCount").textContent = savedSpotIds.length;
+  }
+
+  function setTravelStyle(styleKey, btn) {
+    currentStyle = styleKey;
+    document.querySelectorAll(".style-chip").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderAll();
+  }
+
+  function changeHotel() {
+    currentHotelKey = document.getElementById("hotelSelect").value;
+    const h = hotels[currentHotelKey];
+    map.setView([h.lat, h.lng], 14);
+    renderAll();
+  }
+
+  function setRadius(km, btn) {
+    currentRadius = km;
+    document.querySelectorAll(".radius-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    const zoom = km === 1 ? 14 : km === 2 ? 13 : 12;
+    map.setZoom(zoom);
+    renderAll();
+  }
+
+  function setCategory(cat, btn) {
+    currentCategory = cat;
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderAll();
+  }
+
+  function toggleFav(id) {
+    if (savedSpotIds.includes(id)) {
+      savedSpotIds = savedSpotIds.filter(item => item !== id);
+    } else {
+      savedSpotIds.push(id);
+    }
+    renderAll();
+  }
+
+  function toggleMembership() {
+    isPassUser = !isPassUser;
+    const btn = document.getElementById("planToggleBtn");
+    const ad = document.getElementById("adBanner");
+    if (isPassUser) {
+      btn.className = "plan-badge plan-pro";
+      btn.textContent = "👑 1旅行パス有効中 (広告なし)";
+      ad.style.display = "none";
+    } else {
+      btn.className = "plan-badge plan-free";
+      btn.textContent = "無料会員 (380円パス体験)";
+      ad.style.display = "flex";
+    }
+  }
+
+  function openAiModal() {
+    const selectedSpots = spotsData.filter(s => savedSpotIds.includes(s.id));
+    const dateVal = document.getElementById("travelDate").value;
+    const hotelName = hotels[currentHotelKey].name;
+    const bodyEl = document.getElementById("aiPlanBody");
+    const titleEl = document.getElementById("modalTitle");
+
+    if (selectedSpots.length === 0) {
+      alert("まずは気になるスポットの「ピンを保存」を押してください！");
+      return;
+    }
+
+    const styleAdviceHeader = {
+      gourmet: "人気店の行列ピークを避け、カフェやディナーが最も映える時間帯に最適化しました。",
+      transit: "車なしでも迷わないよう、駅近ルートと電車・バスの乗り換え時間を最優先で組みました。",
+      family: "お子様の移動負担を減らし、休憩しやすい時間帯とベビーカーでも安心な動線で構成しました。"
+    }[currentStyle];
+
+    if (isPassUser) {
+      titleEl.innerHTML = `<span style="color:var(--accent-gold);">👑 1旅行プレミアムパス</span><br>AI詳細スケジュール＆交通案内`;
+      let html = `
+        <div style="font-size:12px; color:#64748b; margin-bottom:6px;">日程: ${dateVal} ｜ ${styleLabels[currentStyle]}</div>
+        <div style="background:#fffbeb; padding:8px 10px; border-radius:8px; font-size:11px; color:#92400e; margin-bottom:14px; font-weight:600;">
+          ✨ ${styleAdviceHeader}
+        </div>
+        <div class="timeline-item" style="border-left-color:var(--accent-gold);">
+          <div class="timeline-time">10:00 出発</div>
+          <div class="timeline-place">🏨 ${hotelName}</div>
+          <div class="transit-box">
+            ${currentStyle === 'transit'
+              ? `🚃 <b>電車・バス優先ルート:</b> 最寄駅から東京メトロ丸ノ内線（荻窪方面）で1駅（約6分・IC 178円）`
+              : `🚗 <b>レンタカー・車:</b> 周辺道路は順調、約8分で到着（駐車場空き傾向: 〇）<br>🚃 <b>電車・バス:</b> 東京メトロ丸ノ内線（荻窪方面）で1駅（約6分）`
+            }
+          </div>
+        </div>
+      `;
+      let hour = 10;
+      selectedSpots.forEach((s, idx) => {
+        const startTime = `${hour}:20`;
+        const nextHour = hour + 1;
+        html += `
+          <div class="timeline-item" style="border-left-color:var(--accent-gold);">
+            <div class="timeline-time">${startTime} 到着（滞在目安: ${currentStyle === 'family' ? '75分・ゆったり' : '60分'}）</div>
+            <div class="timeline-place">${s.name} <span style="font-size:12px; color:#b45309;">★${s.rating}</span></div>
+            <div style="font-size:12px; color:var(--navy-light);">💡 ${s.tag[currentStyle]}（${s.crowd}）</div>
+            ${idx < selectedSpots.length - 1 ? `
+              <div class="transit-box">
+                <b>${nextHour}:20 次の目的地へ移動:</b><br>
+                ${currentStyle === 'transit'
+                  ? `🚌 <b>電車・バス案内:</b> 〇〇駅発 〇〇方面行き乗車 → 駅出口A1（エレベーター有）から徒歩3分（計12分）`
+                  : `🚗 車の場合: 一般道経由で約10分（周辺パーキング情報あり）<br>🚌 交通機関: 〇〇駅発 〇〇方面行き乗車 → 約12分で到着`
+                }
+              </div>
+            ` : ""}
+          </div>
+        `;
+        hour += 1;
+      });
+      bodyEl.innerHTML = html;
+    } else {
+      titleEl.innerHTML = `✨ AIおすすめ周遊プラン<br><span style="font-size:12px; color:#64748b;">日程: ${dateVal} ｜ ${styleLabels[currentStyle]}</span>`;
+      let html = `<p style="font-size:12px; color:var(--navy-light); margin-bottom:14px;">${styleAdviceHeader}</p>`;
+      selectedSpots.forEach((s, idx) => {
+        const period = idx === 0 ? "午前" : idx === 1 ? "お昼ごろ" : "午後";
+        html += `
+          <div class="timeline-item">
+            <div class="timeline-time">${period}（Step ${idx + 1}）</div>
+            <div class="timeline-place">${s.name} <span style="color:#b45309;">★${s.rating}</span></div>
+            <div style="font-size:11px; color:#64748b;">✨ ${s.tag[currentStyle]} ｜ ホテルから約${s.dist}km</div>
+          </div>
+        `;
+      });
+      html += `
+        <div class="pro-lock-box">
+          <div style="font-weight:800; color:var(--accent-gold); font-size:13px; margin-bottom:4px;">👑 1旅行プレミアムパス（380円 / 7日間使い放題）</div>
+          <div style="font-size:11px; color:var(--navy-light); margin-bottom:10px; line-height:1.4;">
+            月額課金なし！旅行中だけ使える買い切りパスで、広告非表示＋「10:20到着」の分単位時間割と「車 vs 電車・バスの乗り換え詳細」を解放します。
+          </div>
+          <button onclick="toggleMembership(); openAiModal();" style="background:linear-gradient(135deg, #fbbf24, var(--accent-gold)); color:var(--navy-dark); border:none; padding:9px 16px; border-radius:30px; font-weight:800; font-size:12px; cursor:pointer;">
+            380円パスの画面を無料で試す
+          </button>
+        </div>
+      `;
+      bodyEl.innerHTML = html;
+    }
+
+    document.getElementById("aiModal").style.display = "flex";
+  }
+
+  function closeAiModal() {
+    document.getElementById("aiModal").style.display = "none";
+  }
+
+  renderAll();
+</script>
+</body>
+</html>
