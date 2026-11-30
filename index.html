@@ -264,7 +264,7 @@
 <div class="app-container">
   <div class="header">
     <div class="header-top">
-      <div class="app-title">TabiPin ✨</div>
+      <div class="app-title">TabiPin </div>
       <button id="planToggleBtn" class="plan-badge plan-free" onclick="toggleMembership()">
         無料会員 (380円パス体験)
       </button>
@@ -352,6 +352,16 @@
     family: "👶 子連れファミリーモード"
   };
 
+  const categoryLabels = {
+    sightseeing: "観光名所",
+    food: "レストラン・カフェ",
+    bar: "バー",
+    hotel: "ホテル",
+    toilet: "トイレ",
+    parking: "駐車場",
+    souvenir: "お土産"
+  };
+
   let currentBase = { name: "東京ステーションホテル", lat: 35.6812, lng: 139.7671 };
   let currentRadius = 1;
   let currentCategory = "sightseeing";
@@ -360,9 +370,9 @@
   let savedSpots = [];
   let isPassUser = false;
 
-  // 高速化メモリキャッシュ
+  // タブごとの高速メモリキャッシュ（座標_半径_カテゴリ をキーにして個別記憶）
   const locationCache = {};
-  const spotsCache = {};
+  const categoryCache = {};
 
   const map = L.map("map").setView([currentBase.lat, currentBase.lng], 14);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -423,7 +433,7 @@
     }
 
     const listEl = document.getElementById("spotList");
-    listEl.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>「${query}」へ移動中...</div></div>`;
+    listEl.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>「${query}」を探しています...</div></div>`;
 
     try {
       const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&countrycodes=jp&limit=1`;
@@ -447,35 +457,56 @@
     document.getElementById("currentBaseLabel").textContent = `🏨 ${currentBase.name} 起点`;
     document.getElementById("hotelAffiliateLink").href = `https://search.travel.rakuten.co.jp/ds/vacant/searchVacant?f_query=${encodeURIComponent(currentBase.name)}`;
     map.setView([currentBase.lat, currentBase.lng], getZoomByRadius(currentRadius));
-    fetchAllCategoriesAtOnce();
+    fetchSelectedCategory();
   }
 
-  // 全7カテゴリ一括取得＆キャッシュ保存
-  async function fetchAllCategoriesAtOnce() {
-    const cacheKey = `${currentBase.lat.toFixed(4)}_${currentBase.lng.toFixed(4)}_${currentRadius}`;
+  // ★選択中の1カテゴリだけをピンポイントで軽量・高速取得！
+  async function fetchSelectedCategory() {
+    const cacheKey = `${currentBase.lat.toFixed(4)}_${currentBase.lng.toFixed(4)}_${currentRadius}_${currentCategory}`;
 
-    if (spotsCache[cacheKey]) {
-      currentSpots = spotsCache[cacheKey][currentCategory] || [];
+    // すでにこのタブを検索済みなら0秒で即表示！
+    if (categoryCache[cacheKey]) {
+      currentSpots = categoryCache[cacheKey];
       renderMapAndList();
       return;
     }
 
     const listEl = document.getElementById("spotList");
     const radiusText = currentRadius < 1 ? `${currentRadius * 1000}m` : `${currentRadius}km`;
-    listEl.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>${currentBase.name}（半径${radiusText}以内）の<br>観光・グルメ・バー・宿・トイレ・駐車場を一括検索中...</div></div>`;
+    const catName = categoryLabels[currentCategory];
+    listEl.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>${currentBase.name}（半径${radiusText}以内）の<br>「${catName}」を検索中...</div></div>`;
 
     const r = currentRadius * 1000;
     const { lat, lng } = currentBase;
+    let filter = "";
 
-    const overpassQuery = `[out:json][timeout:10];(
-      node["tourism"~"attraction|museum|viewpoint|gallery|theme_park|zoo|aquarium"](around:${r},${lat},${lng});
-      node["historic"~"castle|monument|memorial"](around:${r},${lat},${lng});
-      node["amenity"~"restaurant|cafe|bar|pub|izakaya|toilets|parking"](around:${r},${lat},${lng});
-      way["amenity"="parking"](around:${r},${lat},${lng});
-      node["tourism"~"hotel|hostel|guest_house|ryokan"](around:${r},${lat},${lng});
-      way["tourism"~"hotel|ryokan"](around:${r},${lat},${lng});
-      node["shop"~"gift|souvenir|confectionery|department_store|mall"](around:${r},${lat},${lng});
-    );out center 100;`;
+    if (currentCategory === "sightseeing") {
+      filter = `
+        node["tourism"~"attraction|museum|viewpoint|gallery|theme_park|zoo|aquarium"](around:${r},${lat},${lng});
+        node["historic"~"castle|monument|memorial"](around:${r},${lat},${lng});
+      `;
+    } else if (currentCategory === "food") {
+      filter = `node["amenity"~"restaurant|cafe"](around:${r},${lat},${lng});`;
+    } else if (currentCategory === "bar") {
+      filter = `node["amenity"~"bar|pub|izakaya"](around:${r},${lat},${lng});`;
+    } else if (currentCategory === "hotel") {
+      filter = `
+        node["tourism"~"hotel|hostel|guest_house|ryokan"](around:${r},${lat},${lng});
+        way["tourism"~"hotel|ryokan"](around:${r},${lat},${lng});
+      `;
+    } else if (currentCategory === "toilet") {
+      filter = `node["amenity"="toilets"](around:${r},${lat},${lng});`;
+    } else if (currentCategory === "parking") {
+      filter = `
+        node["amenity"="parking"](around:${r},${lat},${lng});
+        way["amenity"="parking"](around:${r},${lat},${lng});
+      `;
+    } else {
+      filter = `node["shop"~"gift|souvenir|confectionery|department_store|mall"](around:${r},${lat},${lng});`;
+    }
+
+    // 1カテゴリだけに絞っているため timeout:6秒＆上限25件で圧倒的に軽い！
+    const overpassQuery = `[out:json][timeout:6];(${filter});out center 25;`;
 
     const endpoints = [
       "https://overpass-api.de/api/interpreter",
@@ -486,7 +517,7 @@
     for (const ep of endpoints) {
       try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 11000);
+        const timeoutId = setTimeout(() => controller.abort(), 7500);
         const res = await fetch(ep, {
           method: "POST",
           body: "data=" + encodeURIComponent(overpassQuery),
@@ -503,20 +534,13 @@
     }
 
     if (!json) {
-      listEl.innerHTML = `<div class="loading-box">サーバーが混み合っています。もう一度「検索」を押してください。</div>`;
+      listEl.innerHTML = `<div class="loading-box">通信が混み合っています。もう一度「検索」またはタブをタップしてください。</div>`;
       return;
     }
 
-    const grouped = {
-      sightseeing: [],
-      food: [],
-      bar: [],
-      hotel: [],
-      toilet: [],
-      parking: [],
-      souvenir: []
-    };
+    const results = [];
     const seenNames = new Set();
+    const cat = currentCategory;
 
     (json.elements || []).forEach((el, idx) => {
       const tags = el.tags || {};
@@ -524,30 +548,16 @@
       const sLng = el.lon || (el.center && el.center.lon);
       if (!sLat || !sLng) return;
 
-      // トイレや駐車場は名前が未登録のものも多いため、分かりやすい名称を自動補完
-      let cat = "sightseeing";
       let defaultName = "";
-
-      if (tags.amenity === "toilets") {
-        cat = "toilet";
+      if (cat === "toilet") {
         defaultName = tags.wheelchair === "yes" ? "公衆トイレ（バリアフリー対応）" : "周辺トイレ・レストルーム";
-      } else if (tags.amenity === "parking") {
-        cat = "parking";
+      } else if (cat === "parking") {
         defaultName = tags.parking === "multi-storey" ? "立体駐車場" : tags.parking === "underground" ? "地下駐車場" : "コインパーキング・駐車場";
-      } else if (tags.amenity === "bar" || tags.amenity === "pub" || tags.amenity === "izakaya") {
-        cat = "bar";
-      } else if (tags.amenity === "restaurant" || tags.amenity === "cafe") {
-        cat = "food";
-      } else if (tags.tourism === "hotel" || tags.tourism === "hostel" || tags.tourism === "guest_house" || tags.tourism === "ryokan") {
-        cat = "hotel";
-      } else if (tags.shop) {
-        cat = "souvenir";
       }
 
       const rawName = tags["name:ja"] || tags.name || defaultName;
       if (!rawName) return;
 
-      // トイレ・駐車場は同名（コインパーキング等）でも場所が違えば表示できるよう座標付きキーで重複判定
       const uniqueKey = (cat === "toilet" || cat === "parking")
         ? `${rawName}_${sLat.toFixed(4)}_${sLng.toFixed(4)}`
         : rawName;
@@ -561,9 +571,8 @@
       if (tags.wikipedia || tags.wikidata || tags.wheelchair === "yes") score += 0.2;
       score = Math.min(4.7, Math.round(score * 10) / 10);
 
-      // カテゴリ別の表示文言と予約・案内リンク最適化
       let bookLabel = "詳細・地図を見る";
-      let spotUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rawName)}&query_place_id=${sLat},${sLng}`;
+      let spotUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rawName)}`;
       let statusBadge = tags.opening_hours ? "営業時間記載" : "利用可能";
       let gourmetComment = tags.website ? "公式サイト情報あり・注目スポット" : "人気スポット";
       let familyComment = tags.wheelchair === "yes" ? "バリアフリー対応" : "駅・宿からアクセス良好";
@@ -590,7 +599,7 @@
         gourmetComment = "観光・食事の拠点に便利な駐車場";
       }
 
-      grouped[cat].push({
+      results.push({
         id: `${el.type}_${el.id}_${idx}`,
         name: rawName,
         lat: sLat,
@@ -610,17 +619,12 @@
       });
     });
 
-    Object.keys(grouped).forEach(c => {
-      // トイレと駐車場は「近い順」を最優先、それ以外は「おすすめ度＋近い順」
-      if (c === "toilet" || c === "parking") {
-        grouped[c] = grouped[c].sort((a, b) => a.dist - b.dist).slice(0, 18);
-      } else {
-        grouped[c] = grouped[c].sort((a, b) => b.rating - a.rating || a.dist - b.dist).slice(0, 18);
-      }
-    });
+    const sorted = (cat === "toilet" || cat === "parking")
+      ? results.sort((a, b) => a.dist - b.dist).slice(0, 18)
+      : results.sort((a, b) => b.rating - a.rating || a.dist - b.dist).slice(0, 18);
 
-    spotsCache[cacheKey] = grouped;
-    currentSpots = grouped[currentCategory];
+    categoryCache[cacheKey] = sorted;
+    currentSpots = sorted;
     renderMapAndList();
   }
 
@@ -643,7 +647,7 @@
     listEl.innerHTML = "";
 
     if (currentSpots.length === 0) {
-      listEl.innerHTML = `<div class="loading-box">指定した範囲内に該当スポットが見つかりませんでした。<br>上の「検索範囲」からもう少し広い距離を選んでみてください。</div>`;
+      listEl.innerHTML = `<div class="loading-box">指定した範囲内に「${categoryLabels[currentCategory]}」が見つかりませんでした。<br>上の「検索範囲」からもう少し広い距離を選んでみてください。</div>`;
       return;
     }
 
@@ -652,7 +656,6 @@
       const isSaved = savedSpots.some(s => s.id === spot.id);
       const styleComment = spot.tag[currentStyle];
 
-      // トイレ・駐車場はピンの中に分かりやすいアイコン表示
       let pinText = rank.label;
       if (currentCategory === "toilet") pinText = "🚻";
       if (currentCategory === "parking") pinText = "🅿️";
@@ -724,21 +727,14 @@
   function changeRadius(val) {
     currentRadius = parseFloat(val);
     map.setView([currentBase.lat, currentBase.lng], getZoomByRadius(currentRadius));
-    fetchAllCategoriesAtOnce();
+    fetchSelectedCategory();
   }
 
   function setCategory(cat, btn) {
     currentCategory = cat;
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
-
-    const cacheKey = `${currentBase.lat.toFixed(4)}_${currentBase.lng.toFixed(4)}_${currentRadius}`;
-    if (spotsCache[cacheKey]) {
-      currentSpots = spotsCache[cacheKey][currentCategory] || [];
-      renderMapAndList();
-    } else {
-      fetchAllCategoriesAtOnce();
-    }
+    fetchSelectedCategory();
   }
 
   function toggleFav(id) {
@@ -859,7 +855,7 @@
     document.getElementById("aiModal").style.display = "none";
   }
 
-  fetchAllCategoriesAtOnce();
+  fetchSelectedCategory();
 </script>
 </body>
 </html>
