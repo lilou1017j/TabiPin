@@ -1,4 +1,4 @@
-　<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
@@ -89,18 +89,18 @@
       font-weight: 800; text-decoration: none; font-size: 10px; white-space: nowrap;
     }
 
-    /* 半径ボタン */
+    /* 半径プルダウン選択 */
     .radius-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .radius-label { font-size: 11px; font-weight: 600; color: #94a3b8; }
-    .radius-btns { display: flex; gap: 6px; flex: 1; }
-    .radius-btn {
-      flex: 1; padding: 6px 0; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);
-      background: rgba(255,255,255,0.05); color: #94a3b8; font-size: 11px; font-weight: 700; cursor: pointer;
+    .radius-label { font-size: 12px; font-weight: 700; color: #cbd5e1; white-space: nowrap; }
+    .radius-select {
+      flex: 1; padding: 7px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.3);
+      background: #fff; color: var(--navy-dark); font-size: 13px; font-weight: 800;
+      cursor: pointer; outline: none;
     }
-    .radius-btn.active { background: #fff; color: var(--navy-dark); font-weight: 800; }
 
-    /* 地図 */
+    /* 地図（淡く上品なトーンに自動調整） */
     #map { width: 100%; height: 270px; z-index: 1; border-bottom: 1px solid #e2e8f0; }
+    .leaflet-tile-pane { filter: saturate(0.45) brightness(1.04) contrast(0.95); }
 
     /* ランク別ピン */
     .custom-pin {
@@ -244,13 +244,17 @@
       <a id="hotelAffiliateLink" href="https://travel.rakuten.co.jp/" target="_blank" class="hotel-book-link">空室・最安値を見る ›</a>
     </div>
 
+    <!-- 半径選択プルダウン -->
     <div class="radius-bar">
-      <span class="radius-label">検索範囲:</span>
-      <div class="radius-btns">
-        <button class="radius-btn active" onclick="setRadius(1, this)">半径 1km</button>
-        <button class="radius-btn" onclick="setRadius(2, this)">半径 2km</button>
-        <button class="radius-btn" onclick="setRadius(3, this)">半径 3km</button>
-      </div>
+      <span class="radius-label">📍 検索範囲:</span>
+      <select id="radiusSelect" class="radius-select" onchange="changeRadius(this.value)">
+        <option value="0.5">半径 500m 以内（徒歩すぐ）</option>
+        <option value="1" selected>半径 1km 以内（徒歩15分圏内）</option>
+        <option value="2">半径 2km 以内（お散歩・タクシー圏内）</option>
+        <option value="3">半径 3km 以内（電車・バス1〜2駅）</option>
+        <option value="5">半径 5km 以内（エリア全体）</option>
+        <option value="10">半径 10km 以内（車・広域観光）</option>
+      </select>
     </div>
   </div>
 
@@ -301,10 +305,10 @@
   let savedSpots = [];
   let isPassUser = false;
 
-  // 上品で淡いトーンの無料地図タイル（CartoDB Positron）
+  // APIキー不要の無料地図タイル（淡く上品な色調にCSSで調整）
   const map = L.map("map").setView([currentBase.lat, currentBase.lng], 14);
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-    attribution: "&copy; OpenStreetMap &copy; CARTO",
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap contributors",
     maxZoom: 19
   }).addTo(map);
 
@@ -328,6 +332,16 @@
     if (score >= 4.5) return { class: "rank-gold", card: "gold", textClass: "rating-gold", label: "★" + score.toFixed(1) };
     if (score >= 4.1) return { class: "rank-orange", card: "orange", textClass: "rating-orange", label: "★" + score.toFixed(1) };
     return { class: "rank-blue", card: "blue", textClass: "rating-blue", label: "★" + score.toFixed(1) };
+  }
+
+  // 半径に応じた地図ズーム倍率
+  function getZoomByRadius(km) {
+    if (km <= 0.5) return 15;
+    if (km <= 1) return 14;
+    if (km <= 2) return 13;
+    if (km <= 3) return 12;
+    if (km <= 5) return 11;
+    return 10;
   }
 
   // 全国のホテル・駅名から緯度経度を無料検索（Nominatim API）
@@ -360,11 +374,9 @@
       };
 
       document.getElementById("currentBaseLabel").textContent = `🏨 ${shortName} 起点`;
-      // 楽天トラベル検索キーワード付きリンク（アフィリエイト差し替え箇所）
       document.getElementById("hotelAffiliateLink").href = `https://search.travel.rakuten.co.jp/ds/vacant/searchVacant?f_query=${encodeURIComponent(shortName)}`;
 
-      const zoom = currentRadius === 1 ? 14 : currentRadius === 2 ? 13 : 12;
-      map.setView([currentBase.lat, currentBase.lng], zoom);
+      map.setView([currentBase.lat, currentBase.lng], getZoomByRadius(currentRadius));
 
       await fetchNearbySpots();
     } catch (e) {
@@ -375,7 +387,8 @@
   // 周辺スポットを無料取得（Overpass API）
   async function fetchNearbySpots() {
     const listEl = document.getElementById("spotList");
-    listEl.innerHTML = `<div class="loading-box">✨ ${currentBase.name} の半径${currentRadius}km以内を検索中...</div>`;
+    const radiusText = currentRadius < 1 ? `${currentRadius * 1000}m` : `${currentRadius}km`;
+    listEl.innerHTML = `<div class="loading-box">✨ ${currentBase.name} の半径${radiusText}以内を検索中...</div>`;
 
     const radiusMeters = currentRadius * 1000;
     const { lat, lng } = currentBase;
@@ -384,7 +397,7 @@
     if (currentCategory === "sightseeing") {
       filterQuery = `
         node["tourism"~"attraction|museum|viewpoint|gallery|theme_park|zoo|aquarium"](around:${radiusMeters},${lat},${lng});
-        way["tourism"~"attraction|museum|viewpoint|gallery"](around:${radiusMeters},${lat},${lng});
+        way["tourism"~"attraction|museum|viewpoint|gallery|theme_park"](around:${radiusMeters},${lat},${lng});
         node["historic"~"castle|monument|memorial|ruins"](around:${radiusMeters},${lat},${lng});
         node["amenity"="place_of_worship"](around:${radiusMeters},${lat},${lng});
       `;
@@ -422,7 +435,6 @@
         if (!sLat || !sLng) return;
 
         const dist = calcDistanceKm(lat, lng, sLat, sLng);
-        // 情報充実度に応じたおすすめスコア算出（4.0〜4.7）
         let score = 4.0;
         if (tags.website || tags["contact:website"]) score += 0.3;
         if (tags.opening_hours) score += 0.2;
@@ -483,7 +495,8 @@
     listEl.innerHTML = "";
 
     if (currentSpots.length === 0) {
-      listEl.innerHTML = `<div class="loading-box">この範囲（半径${currentRadius}km）に該当スポットが見つかりませんでした。<br>「半径 2km」や「3km」に広げてみてください。</div>`;
+      const radiusText = currentRadius < 1 ? `${currentRadius * 1000}m` : `${currentRadius}km`;
+      listEl.innerHTML = `<div class="loading-box">この範囲（半径${radiusText}以内）に該当スポットが見つかりませんでした。<br>上の「検索範囲」からもう少し広い距離を選んでみてください。</div>`;
       return;
     }
 
@@ -541,12 +554,9 @@
     renderMapAndList();
   }
 
-  function setRadius(km, btn) {
-    currentRadius = km;
-    document.querySelectorAll(".radius-btn").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    const zoom = km === 1 ? 14 : km === 2 ? 13 : 12;
-    map.setZoom(zoom);
+  function changeRadius(val) {
+    currentRadius = parseFloat(val);
+    map.setView([currentBase.lat, currentBase.lng], getZoomByRadius(currentRadius));
     fetchNearbySpots();
   }
 
